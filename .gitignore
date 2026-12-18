@@ -6,7 +6,7 @@ venv/
 *.egg-info/
 build/
 dist/
-# مخرجات التحليل المحلية / local analysis outputs
+# Local analysis outputs
 out/
 *.report.txt
 matches.log

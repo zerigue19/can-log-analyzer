@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-can-log-analyzer — تحليل سجلات CAN (candump / CSV)
+can-log-analyzer — CAN log analysis (candump / CSV)
 
-المطور / Developer: Zeraig Amine
-الترخيص / License: MIT
+Developer: Zeraig Amine
+License: MIT
 
-أداة سطر أوامر بمكتبة Python القياسية فقط. تقرأ الملف بالبث (سطراً بسطر)
-ولا تحمّله كاملاً في الذاكرة، وتحسب إحصاءات لكل معرّف CAN، مع تصفية
-وتصدير JSON/CSV وتقرير نصي عربي.
+A command-line tool built on the Python standard library only. It streams
+the file line by line instead of loading it fully into memory, computes
+per-CAN-ID statistics, and supports filtering plus JSON/CSV export and a
+plain-text report.
 
 Supported input formats
 -----------------------
@@ -52,7 +53,7 @@ __version__ = "1.0.0"
 __author__ = "Zeraig Amine"
 
 # ---------------------------------------------------------------------------
-# حدود افتراضية معقولة / Default safety limits
+# Default safety limits
 # ---------------------------------------------------------------------------
 DEFAULT_MAX_LINES = 2_000_000
 DEFAULT_MAX_FILE_SIZE_MB = 512
@@ -78,16 +79,16 @@ _CSV_COLUMN_ALIASES = {
 
 
 class ParseError(ValueError):
-    """سطر لا يمكن تحليله / A line that cannot be parsed."""
+    """A line that cannot be parsed."""
 
 
 class LimitExceeded(RuntimeError):
-    """تم تجاوز حد الحجم أو عدد الأسطر / A configured limit was exceeded."""
+    """A configured size or line-count limit was exceeded."""
 
 
 @dataclass(frozen=True)
 class Frame:
-    """إطار CAN واحد / One decoded CAN frame."""
+    """One decoded CAN frame."""
 
     timestamp: Optional[float]
     channel: str
@@ -105,7 +106,7 @@ class Frame:
         return "0x" + format(self.can_id, "0{}X".format(width))
 
     def to_candump(self) -> str:
-        """تمثيل candump مضغوط / Compact candump representation."""
+        """Compact candump representation."""
         if self.is_rtr:
             payload = "R{}".format(len(self.data)) if self.data else "R"
             body = "{}#{}".format(format(self.can_id, "X"), payload)
@@ -121,35 +122,35 @@ class Frame:
 
 
 # ---------------------------------------------------------------------------
-# أدوات تحقق صغيرة / Small validation helpers
+# Small validation helpers
 # ---------------------------------------------------------------------------
 
 def _parse_timestamp(text: str) -> float:
     text = text.strip()
     if not _TIMESTAMP_RE.match(text):
-        raise ParseError("طابع زمني غير صالح / invalid timestamp: {!r}".format(text))
+        raise ParseError("invalid timestamp: {!r}".format(text))
     value = float(text)
     if not math.isfinite(value) or value < 0:
-        raise ParseError("طابع زمني خارج النطاق / timestamp out of range: {!r}".format(text))
+        raise ParseError("timestamp out of range: {!r}".format(text))
     return value
 
 
 def _parse_can_id(text: str) -> Tuple[int, bool, bool]:
-    """يعيد (id, is_extended, is_error)."""
+    """Return (id, is_extended, is_error)."""
     cleaned = text.strip()
     if cleaned.lower().startswith("0x"):
         cleaned = cleaned[2:]
     if not cleaned or not _HEX_RE.match(cleaned):
-        raise ParseError("معرّف CAN غير صالح / invalid CAN id: {!r}".format(text))
+        raise ParseError("invalid CAN id: {!r}".format(text))
     value = int(cleaned, 16)
     is_error = bool(value & CAN_ERR_FLAG)
     if is_error:
         # Linux error frame: flag bit + error class in the low bits.
         if value & ~0x200001FF:
-            raise ParseError("معرّف إطار خطأ غير صالح / invalid error-frame id: {!r}".format(text))
+            raise ParseError("invalid error-frame id: {!r}".format(text))
         return value, False, True
     if value > CAN_MAX_ID:
-        raise ParseError("معرّف CAN أكبر من 29 بت / CAN id exceeds 29 bits: {!r}".format(text))
+        raise ParseError("CAN id exceeds 29 bits: {!r}".format(text))
     return value, value > CAN_MAX_STANDARD_ID, False
 
 
@@ -161,20 +162,20 @@ def _parse_hex_data(text: str, max_len: int = MAX_FD_DATA) -> bytes:
     if cleaned == "":
         return b""
     if len(cleaned) % 2 != 0 or not _HEX_RE.match(cleaned):
-        raise ParseError("بيانات hex غير صالحة / invalid hex data: {!r}".format(text))
+        raise ParseError("invalid hex data: {!r}".format(text))
     data = bytes.fromhex(cleaned)
     if len(data) > max_len:
         raise ParseError(
-            "بيانات أطول من {} بايت / data longer than {} bytes".format(max_len, max_len))
+            "data longer than {} bytes".format(max_len))
     return data
 
 
 # ---------------------------------------------------------------------------
-# محلّل الأسطر / Line parser (stateful only for an optional CSV header)
+# Line parser (stateful only for an optional CSV header)
 # ---------------------------------------------------------------------------
 
 class LogParser:
-    """يحلّل سطراً واحداً في كل مرة / Parses one line at a time.
+    """Parses one line at a time.
 
     ``input_format`` is one of ``auto``, ``candump`` or ``csv``.
     ``parse_line`` returns a :class:`Frame`, or ``None`` for blank lines,
@@ -184,7 +185,7 @@ class LogParser:
 
     def __init__(self, input_format: str = "auto") -> None:
         if input_format not in ("auto", "candump", "csv"):
-            raise ValueError("صيغة إدخال غير معروفة / unknown input format: {}".format(input_format))
+            raise ValueError("unknown input format: {}".format(input_format))
         self.input_format = input_format
         self._csv_columns: Optional[List[Optional[str]]] = None
 
@@ -197,8 +198,7 @@ class LogParser:
             return None
         if len(line) > MAX_LINE_LENGTH:
             raise ParseError(
-                "سطر أطول من {} حرف / line longer than {} characters".format(
-                    MAX_LINE_LENGTH, MAX_LINE_LENGTH))
+                "line longer than {} characters".format(MAX_LINE_LENGTH))
         if self.input_format == "csv":
             return self._parse_csv(stripped, line_number)
         if self.input_format == "candump":
@@ -215,11 +215,11 @@ class LogParser:
         if rest.startswith("("):
             closing = rest.find(")")
             if closing < 0:
-                raise ParseError("قوس طابع زمني غير مغلق / unclosed timestamp parenthesis")
+                raise ParseError("unclosed timestamp parenthesis")
             timestamp = _parse_timestamp(rest[1:closing])
             rest = rest[closing + 1:].strip()
             if not rest:
-                raise ParseError("سطر بلا إطار بعد الطابع الزمني / no frame after timestamp")
+                raise ParseError("no frame after timestamp")
         tokens = rest.split()
         # Bare leading timestamp: 1234567890.123456 can0 123#DEAD
         if (timestamp is None and len(tokens) >= 3
@@ -233,7 +233,7 @@ class LogParser:
                 timestamp = _parse_timestamp(tokens[0])
                 tokens = tokens[1:]
         if not tokens:
-            raise ParseError("سطر فارغ / empty line")
+            raise ParseError("empty line")
 
         upper_tokens = [t.upper() for t in tokens]
         if any(t in ("ERROR", "ERRORFRAME", "ERROR_FRAME") for t in upper_tokens):
@@ -251,7 +251,7 @@ class LogParser:
                 break
         if compact_index is not None:
             if compact_index > 1 or len(tokens) != compact_index + 1:
-                raise ParseError("صيغة candump مضغوطة غير صالحة / invalid compact candump line")
+                raise ParseError("invalid compact candump line")
             channel = tokens[0] if compact_index == 1 else "-"
             return self._parse_compact(tokens[compact_index], channel,
                                        timestamp, line_number)
@@ -266,15 +266,15 @@ class LogParser:
                 declared_len = int(match.group(1))
                 break
         if bracket_index is None or declared_len is None:
-            raise ParseError("صيغة candump غير معروفة / unrecognised candump line")
+            raise ParseError("unrecognised candump line")
         if bracket_index == 1:
             channel, id_text = "-", tokens[0]
         elif bracket_index == 2:
             channel, id_text = tokens[0], tokens[1]
         else:
-            raise ParseError("صيغة candump ذات أقواس غير صالحة / invalid bracket candump line")
+            raise ParseError("invalid bracket candump line")
         if declared_len > MAX_FD_DATA:
-            raise ParseError("طول بيانات معلن أكبر من 64 / declared length exceeds 64")
+            raise ParseError("declared length exceeds 64")
         can_id, is_extended, is_error = _parse_can_id(id_text)
         tail = tokens[bracket_index + 1:]
         if tail and " ".join(tail).lower().startswith("remote"):
@@ -282,14 +282,14 @@ class LogParser:
                          is_extended, is_error, True, False, line_number)
         if not tail:
             if declared_len != 0:
-                raise ParseError("بيانات مفقودة رغم طول معلن / missing data bytes")
+                raise ParseError("missing data bytes despite a declared length")
             data = b""
         else:
             data = _parse_hex_data(" ".join(tail), MAX_FD_DATA)
         if len(data) != declared_len:
             raise ParseError(
-                "عدد البايتات {} لا يطابق الطول المعلن {} / byte count {} != declared length {}".format(
-                    len(data), declared_len, len(data), declared_len))
+                "byte count {} != declared length {}".format(
+                    len(data), declared_len))
         return Frame(timestamp, channel, can_id, data, is_extended,
                      is_error, False, declared_len > MAX_CLASSIC_DATA, line_number)
 
@@ -301,7 +301,7 @@ class LogParser:
             # CAN FD: id##<flags nibble><data>
             fd_payload = payload[1:]
             if not fd_payload or not _HEX_RE.match(fd_payload[0]):
-                raise ParseError("إطار CAN FD بلا راية صالحة / CAN FD frame without a valid flags nibble")
+                raise ParseError("CAN FD frame without a valid flags nibble")
             data = _parse_hex_data(fd_payload[1:], MAX_FD_DATA)
             return Frame(timestamp, channel, can_id, data, is_extended,
                          is_error, False, True, line_number)
@@ -312,7 +312,7 @@ class LogParser:
             elif dlc_text.isdigit() and int(dlc_text) <= MAX_CLASSIC_DATA:
                 dlc = int(dlc_text)
             else:
-                raise ParseError("طلب بعيد RTR غير صالح / invalid RTR frame")
+                raise ParseError("invalid RTR frame")
             return Frame(timestamp, channel, can_id, bytes(dlc), is_extended,
                          is_error, True, False, line_number)
         data = _parse_hex_data(payload, MAX_CLASSIC_DATA)
@@ -340,14 +340,14 @@ class LogParser:
         try:
             row = next(csv.reader(io.StringIO(text)))
         except (csv.Error, StopIteration) as exc:
-            raise ParseError("سطر CSV غير صالح / invalid CSV line: {}".format(exc))
+            raise ParseError("invalid CSV line: {}".format(exc))
         fields = [f.strip() for f in row]
         lowered = [f.lower() for f in fields]
         if any(name in _CSV_COLUMN_ALIASES for name in lowered) and \
                 all(name in _CSV_COLUMN_ALIASES for name in lowered):
             columns = [_CSV_COLUMN_ALIASES[name] for name in lowered]
             if "id" not in columns or "data" not in columns:
-                raise ParseError("ترويسة CSV بلا عمودي id/data / CSV header lacks id/data columns")
+                raise ParseError("CSV header lacks id/data columns")
             self._csv_columns = columns  # type: ignore[assignment]
             return None
 
@@ -355,7 +355,7 @@ class LogParser:
         if self._csv_columns is not None:
             if len(fields) != len(self._csv_columns):
                 raise ParseError(
-                    "عدد أعمدة CSV {} لا يطابق الترويسة {} / CSV column count mismatch".format(
+                    "CSV column count {} does not match the header ({})".format(
                         len(fields), len(self._csv_columns)))
             for name, value in zip(self._csv_columns, fields):
                 if name is not None:
@@ -366,8 +366,7 @@ class LogParser:
             values = dict(zip(("timestamp", "id", "data"), fields))
         else:
             raise ParseError(
-                "يُتوقع 3 أو 4 أعمدة CSV، وُجد {} / expected 3 or 4 CSV columns, got {}".format(
-                    len(fields), len(fields)))
+                "expected 3 or 4 CSV columns, got {}".format(len(fields)))
 
         timestamp = None
         if values.get("timestamp"):
@@ -380,7 +379,7 @@ class LogParser:
 
 
 # ---------------------------------------------------------------------------
-# الإحصاء / Statistics
+# Statistics
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -516,11 +515,11 @@ class AnalysisResult:
 
 
 # ---------------------------------------------------------------------------
-# التصفية / Filtering
+# Filtering
 # ---------------------------------------------------------------------------
 
 def parse_id_filter(values: Optional[Sequence[str]]) -> Optional[Set[int]]:
-    """يحلّل قيم --id (قابلة للتكرار ومفصولة بفواصل) / Parse --id values."""
+    """Parse --id values (repeatable and comma-separated)."""
     if not values:
         return None
     ids: Set[int] = set()
@@ -532,7 +531,7 @@ def parse_id_filter(values: Optional[Sequence[str]]) -> Optional[Set[int]]:
             can_id, _, _ = _parse_can_id(part)  # raises ParseError
             ids.add(can_id)
     if not ids:
-        raise ParseError("قائمة --id فارغة / empty --id list")
+        raise ParseError("empty --id list")
     return ids
 
 
@@ -544,9 +543,9 @@ def normalise_data_pattern(pattern: Optional[str]) -> Optional[str]:
         cleaned = cleaned[2:]
     if not cleaned or not _HEX_RE.match(cleaned):
         raise ParseError(
-            "نمط بيانات hex غير صالح / invalid hex data pattern: {!r}".format(pattern))
+            "invalid hex data pattern: {!r}".format(pattern))
     if len(cleaned) > MAX_FD_DATA * 2:
-        raise ParseError("نمط بيانات أطول من 64 بايت / data pattern longer than 64 bytes")
+        raise ParseError("data pattern longer than 64 bytes")
     return cleaned.upper()
 
 
@@ -561,7 +560,7 @@ def frame_matches(frame: Frame, id_filter: Optional[Set[int]],
 
 
 # ---------------------------------------------------------------------------
-# التحليل بالبث / Streaming analysis
+# Streaming analysis
 # ---------------------------------------------------------------------------
 
 def analyze_lines(lines: Iterable[str], input_format: str = "auto",
@@ -573,20 +572,19 @@ def analyze_lines(lines: Iterable[str], input_format: str = "auto",
                   max_matches: int = DEFAULT_MAX_MATCHES,
                   match_sink: Optional[Callable[[Frame], None]] = None
                   ) -> AnalysisResult:
-    """يحلّل أسطراً متدفقة دون تخزينها / Analyse a stream of lines.
+    """Analyse a stream of lines without storing them.
 
     Statistics describe the frames that pass the filter; line and
     malformed counts always describe the whole input.
     """
     if max_lines <= 0:
-        raise ValueError("max_lines يجب أن يكون موجباً / max_lines must be positive")
+        raise ValueError("max_lines must be positive")
     parser = LogParser(input_format)
     result = AnalysisResult()
     for line_number, line in enumerate(lines, start=1):
         if line_number > max_lines:
             raise LimitExceeded(
-                "تجاوز حد الأسطر ({}) / line limit exceeded ({})".format(
-                    max_lines, max_lines))
+                "line limit exceeded ({})".format(max_lines))
         result.total_lines = line_number
         try:
             frame = parser.parse_line(line, line_number)
@@ -647,20 +645,19 @@ def analyze_file(path: str, input_format: str = "auto",
                  max_matches: int = DEFAULT_MAX_MATCHES,
                  match_sink: Optional[Callable[[Frame], None]] = None
                  ) -> AnalysisResult:
-    """يحلّل ملفاً (أو ``-`` للإدخال القياسي) بالبث / Analyse a file or stdin."""
+    """Analyse a file (or ``-`` for stdin) by streaming it."""
     if path == "-":
         return analyze_lines(sys.stdin, input_format, id_filter, data_pattern,
                              max_lines, max_malformed_examples,
                              collect_matches, max_matches, match_sink)
     file_path = Path(path)
     if not file_path.is_file():
-        raise FileNotFoundError("الملف غير موجود / file not found: {}".format(path))
+        raise FileNotFoundError("file not found: {}".format(path))
     size = file_path.stat().st_size
     limit_bytes = int(max_file_size_mb * 1024 * 1024)
     if size > limit_bytes:
         raise LimitExceeded(
-            "حجم الملف {:.1f} MiB يتجاوز الحد {} MiB / file size {:.1f} MiB exceeds limit {} MiB".format(
-                size / (1024 * 1024), max_file_size_mb,
+            "file size {:.1f} MiB exceeds limit {} MiB".format(
                 size / (1024 * 1024), max_file_size_mb))
     with file_path.open("r", encoding="utf-8-sig", errors="replace") as handle:
         return analyze_lines(handle, input_format, id_filter, data_pattern,
@@ -669,7 +666,7 @@ def analyze_file(path: str, input_format: str = "auto",
 
 
 # ---------------------------------------------------------------------------
-# التقارير والتصدير / Reports and export
+# Reports and export
 # ---------------------------------------------------------------------------
 
 def _fmt_ts(value: Optional[float]) -> str:
@@ -680,34 +677,34 @@ def _fmt_period(value: Optional[float]) -> str:
     return "-" if value is None else "{:.3f} ms".format(value * 1000.0)
 
 
-def build_arabic_report(result: AnalysisResult, source: str = "") -> str:
+def build_report(result: AnalysisResult, source: str = "") -> str:
     lines: List[str] = []
-    lines.append("تقرير تحليل سجل CAN — can-log-analyzer {}".format(__version__))
-    lines.append("المطور: {}".format(__author__))
+    lines.append("CAN log analysis report — can-log-analyzer {}".format(__version__))
+    lines.append("Developer: {}".format(__author__))
     if source:
-        lines.append("المصدر: {}".format(source))
+        lines.append("Source: {}".format(source))
     lines.append("=" * 60)
-    lines.append("إجمالي الأسطر: {}".format(result.total_lines))
-    lines.append("أسطر فارغة/تعليقات/ترويسة: {}".format(result.blank_or_comment_lines))
-    lines.append("إطارات محللة (قبل التصفية): {}".format(result.parsed_frames))
-    lines.append("إطارات مطابقة ومحللة إحصائياً: {}".format(result.matched_frames))
-    lines.append("أسطر مشوهة/غير قابلة للتحليل: {}".format(result.malformed_count))
-    lines.append("إطارات خطأ: {}".format(result.error_frames))
-    lines.append("إطارات طلب بعيد RTR: {}".format(result.rtr_frames))
-    lines.append("إطارات CAN FD: {}".format(result.fd_frames))
-    lines.append("إطارات بمعرّف موسع (29 بت): {}".format(result.extended_frames))
-    lines.append("أول طابع زمني: {}".format(_fmt_ts(result.first_timestamp)))
-    lines.append("آخر طابع زمني: {}".format(_fmt_ts(result.last_timestamp)))
+    lines.append("Total lines: {}".format(result.total_lines))
+    lines.append("Blank/comment/header lines: {}".format(result.blank_or_comment_lines))
+    lines.append("Parsed frames (before filtering): {}".format(result.parsed_frames))
+    lines.append("Matched frames analysed: {}".format(result.matched_frames))
+    lines.append("Malformed/unparseable lines: {}".format(result.malformed_count))
+    lines.append("Error frames: {}".format(result.error_frames))
+    lines.append("Remote request (RTR) frames: {}".format(result.rtr_frames))
+    lines.append("CAN FD frames: {}".format(result.fd_frames))
+    lines.append("Extended-ID frames (29-bit): {}".format(result.extended_frames))
+    lines.append("First timestamp: {}".format(_fmt_ts(result.first_timestamp)))
+    lines.append("Last timestamp: {}".format(_fmt_ts(result.last_timestamp)))
     duration = result.duration
-    lines.append("المدة: {}".format(
+    lines.append("Duration: {}".format(
         "-" if duration is None else "{:.6f} s".format(duration)))
     rate = result.frame_rate
-    lines.append("معدل الإطارات: {}".format(
-        "-" if rate is None else "{:.2f} إطار/ثانية".format(rate)))
+    lines.append("Frame rate: {}".format(
+        "-" if rate is None else "{:.2f} frames/second".format(rate)))
     lines.append("")
-    lines.append("إحصاء لكل معرّف:")
+    lines.append("Per-ID statistics:")
     if not result.per_id:
-        lines.append("  (لا إطارات مطابقة)")
+        lines.append("  (no matching frames)")
     for stats in result.sorted_stats():
         width = 8 if (stats.is_extended or stats.is_error) else 3
         id_hex = "0x" + format(stats.can_id, "0{}X".format(width))
@@ -715,33 +712,33 @@ def build_arabic_report(result: AnalysisResult, source: str = "") -> str:
                             for length in sorted(stats.data_lengths))
         flags = []
         if stats.is_error:
-            flags.append("خطأ")
+            flags.append("error")
         if stats.is_extended:
-            flags.append("موسع")
+            flags.append("extended")
         if stats.rtr_count:
             flags.append("RTR×{}".format(stats.rtr_count))
         if stats.fd_count:
             flags.append("FD×{}".format(stats.fd_count))
         lines.append(
-            "  {} {}: العدد={} أول={} آخر={} الفترة(متوسط/أدنى/أقصى)={}/{}/{} "
-            "أطوال البيانات=[{}]{}".format(
+            "  {} {}: count={} first={} last={} period(mean/min/max)={}/{}/{} "
+            "data lengths=[{}]{}".format(
                 stats.channel, id_hex, stats.count,
                 _fmt_ts(stats.first_timestamp), _fmt_ts(stats.last_timestamp),
                 _fmt_period(stats.period_mean), _fmt_period(stats.period_min),
                 _fmt_period(stats.period_max), lengths,
                 (" (" + ", ".join(flags) + ")") if flags else ""))
         if stats.out_of_order:
-            lines.append("    طوابع زمنية خارج الترتيب: {}".format(stats.out_of_order))
+            lines.append("    Out-of-order timestamps: {}".format(stats.out_of_order))
     if result.malformed_examples:
         lines.append("")
-        lines.append("أمثلة على الأسطر المشوهة (حتى {}):".format(
+        lines.append("Malformed line examples (up to {}):".format(
             len(result.malformed_examples)))
         for example in result.malformed_examples:
-            lines.append("  سطر {}: {}".format(example["line"], example["text"]))
-            lines.append("    السبب: {}".format(example["error"]))
+            lines.append("  line {}: {}".format(example["line"], example["text"]))
+            lines.append("    reason: {}".format(example["error"]))
     if result.matches_truncated:
         lines.append("")
-        lines.append("تنبيه: قُصّت قائمة الإطارات المطابقة المعروضة عند الحد الأقصى.")
+        lines.append("Note: the list of matching frames shown was truncated at the maximum.")
     return "\n".join(lines) + "\n"
 
 
@@ -776,52 +773,49 @@ def write_csv(result: AnalysisResult, path: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# واجهة سطر الأوامر / CLI
+# Command-line interface
 # ---------------------------------------------------------------------------
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="can-log-analyzer",
         description=(
-            "تحليل سجلات CAN بصيغ candump وCSV: إحصاء لكل معرّف، فترات، "
-            "أسطر مشوهة، إطارات خطأ، تصفية وتصدير.\n"
-            "Analyse CAN logs (candump / CSV) with per-ID statistics, "
-            "filtering and JSON/CSV export."),
-        epilog="المطور / Developer: {} — MIT License".format(__author__),
+            "Analyse CAN logs (candump / CSV): per-ID statistics, frame "
+            "periods, malformed lines, error frames, filtering, and "
+            "JSON/CSV/text export."),
+        epilog="Developer: {} — MIT License".format(__author__),
     )
-    parser.add_argument("input", help="ملف السجل، أو - للإدخال القياسي / log file, or - for stdin")
+    parser.add_argument("input", help="log file, or - for stdin")
     parser.add_argument("--format", choices=("auto", "candump", "csv"),
                         default="auto",
-                        help="صيغة الإدخال (افتراضي: auto) / input format")
+                        help="input format (default: auto)")
     parser.add_argument("--id", action="append", dest="ids", metavar="HEX",
-                        help="تصفية حسب معرّف hex، قابل للتكرار أو مفصول بفواصل "
-                             "مثل --id 123,1ABC / filter by hex CAN id (repeatable)")
+                        help="filter by hex CAN id; repeatable or comma-separated, "
+                             "e.g. --id 123,1ABC")
     parser.add_argument("--data-pattern", metavar="HEX",
-                        help="تصفية حسب نمط hex جزئي داخل البيانات مثل DEAD / "
-                             "filter by partial hex pattern in the data")
+                        help="filter by a partial hex pattern in the data, e.g. DEAD")
     parser.add_argument("--show-matches", action="store_true",
-                        help="طباعة الإطارات المطابقة بعد التقرير / print matching frames")
+                        help="print matching frames after the report")
     parser.add_argument("--matches-file", metavar="PATH",
-                        help="كتابة الإطارات المطابقة إلى ملف بصيغة candump / "
-                             "write matching frames to a file")
+                        help="write matching frames to a file in candump format")
     parser.add_argument("--json", metavar="PATH", dest="json_path",
-                        help="تصدير النتيجة JSON / export result as JSON")
+                        help="export the result as JSON")
     parser.add_argument("--csv", metavar="PATH", dest="csv_path",
-                        help="تصدير إحصاء كل معرّف CSV / export per-ID statistics as CSV")
+                        help="export per-ID statistics as CSV")
     parser.add_argument("--report", metavar="PATH", dest="report_path",
-                        help="كتابة التقرير النصي العربي إلى ملف / write the Arabic text report to a file")
+                        help="write the text report to a file")
     parser.add_argument("--quiet", action="store_true",
-                        help="عدم طباعة التقرير على الشاشة / do not print the report")
+                        help="do not print the report to the screen")
     parser.add_argument("--max-lines", type=int, default=DEFAULT_MAX_LINES,
-                        help="الحد الأقصى للأسطر (افتراضي: {}) / maximum lines".format(DEFAULT_MAX_LINES))
+                        help="maximum number of lines (default: {})".format(DEFAULT_MAX_LINES))
     parser.add_argument("--max-file-size-mb", type=float,
                         default=DEFAULT_MAX_FILE_SIZE_MB,
-                        help="الحد الأقصى لحجم الملف MiB (افتراضي: {}) / maximum file size".format(DEFAULT_MAX_FILE_SIZE_MB))
+                        help="maximum file size in MiB (default: {})".format(DEFAULT_MAX_FILE_SIZE_MB))
     parser.add_argument("--max-malformed-examples", type=int,
                         default=DEFAULT_MAX_MALFORMED_EXAMPLES,
-                        help="أقصى أمثلة أسطر مشوهة محفوظة (افتراضي: {}) / malformed examples kept".format(DEFAULT_MAX_MALFORMED_EXAMPLES))
+                        help="maximum malformed-line examples kept (default: {})".format(DEFAULT_MAX_MALFORMED_EXAMPLES))
     parser.add_argument("--max-matches", type=int, default=DEFAULT_MAX_MATCHES,
-                        help="أقصى إطارات مطابقة معروضة (افتراضي: {}) / matching frames kept for display".format(DEFAULT_MAX_MATCHES))
+                        help="maximum matching frames kept for display (default: {})".format(DEFAULT_MAX_MATCHES))
     parser.add_argument("--version", action="version",
                         version="can-log-analyzer {} — {}".format(__version__, __author__))
     return parser
@@ -841,11 +835,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         id_filter = parse_id_filter(args.ids)
         data_pattern = normalise_data_pattern(args.data_pattern)
     except ParseError as exc:
-        print("خطأ: {}".format(exc), file=sys.stderr)
+        print("Error: {}".format(exc), file=sys.stderr)
         return 2
     if args.max_lines <= 0 or args.max_file_size_mb <= 0 \
             or args.max_malformed_examples < 0 or args.max_matches < 0:
-        print("خطأ: حدود الحجم/الأسطر يجب أن تكون موجبة / limits must be positive",
+        print("Error: size/line limits must be positive",
               file=sys.stderr)
         return 2
     outputs = [p for p in (args.json_path, args.csv_path, args.report_path,
@@ -853,7 +847,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.input != "-":
         for output in outputs:
             if _same_path(args.input, output):
-                print("خطأ: ملف الإخراج هو ملف الإدخال نفسه / output path equals input path: {}".format(output),
+                print("Error: output path equals input path: {}".format(output),
                       file=sys.stderr)
                 return 2
 
@@ -875,19 +869,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             collect_matches=args.show_matches, max_matches=args.max_matches,
             match_sink=match_sink)
     except FileNotFoundError as exc:
-        print("خطأ: {}".format(exc), file=sys.stderr)
+        print("Error: {}".format(exc), file=sys.stderr)
         return 2
     except LimitExceeded as exc:
-        print("خطأ: {}".format(exc), file=sys.stderr)
+        print("Error: {}".format(exc), file=sys.stderr)
         return 2
     except OSError as exc:
-        print("خطأ في القراءة/الكتابة: {}".format(exc), file=sys.stderr)
+        print("Read/write error: {}".format(exc), file=sys.stderr)
         return 2
     finally:
         if matches_handle is not None:
             matches_handle.close()
 
-    report = build_arabic_report(result, source=args.input)
+    report = build_report(result, source=args.input)
     try:
         if args.report_path:
             with open(args.report_path, "w", encoding="utf-8") as handle:
@@ -897,17 +891,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.csv_path:
             write_csv(result, args.csv_path)
     except OSError as exc:
-        print("خطأ في الكتابة: {}".format(exc), file=sys.stderr)
+        print("Write error: {}".format(exc), file=sys.stderr)
         return 2
 
     if not args.quiet:
         sys.stdout.write(report)
     if args.show_matches:
-        print("الإطارات المطابقة ({}):".format(len(result.matches)))
+        print("Matching frames ({}):".format(len(result.matches)))
         for frame in result.matches:
             print(frame.to_candump())
         if result.matches_truncated:
-            print("... قُصّت القائمة عند {} إطاراً".format(args.max_matches))
+            print("... list truncated at {} frames".format(args.max_matches))
     return 0
 
 

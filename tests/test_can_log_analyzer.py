@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""اختبارات can-log-analyzer بسجلات تركيبية / Synthetic-log unit tests.
+"""can-log-analyzer unit tests using synthetic logs.
 
-المطور / Developer: Zeraig Amine
-تشغيل / Run:  python -m unittest discover -s tests -v
+Developer: Zeraig Amine
+Run:  python -m unittest discover -s tests -v
 """
 
 import io
@@ -257,7 +257,7 @@ class TestCliAndExport(unittest.TestCase):
             self.assertIn("channel,id_hex", csv_text)
             self.assertIn("0x123", csv_text)
 
-            self.assertIn("تقرير تحليل سجل CAN",
+            self.assertIn("CAN log analysis report",
                           report_path.read_text(encoding="utf-8"))
             match_lines = matches_path.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(match_lines), 3)
@@ -273,14 +273,14 @@ class TestCliAndExport(unittest.TestCase):
             with redirect_stdout(stdout):
                 code = cla.main([str(sample)])
             self.assertEqual(code, 0)
-            self.assertIn("إطارات مطابقة ومحللة إحصائياً: 2", stdout.getvalue())
+            self.assertIn("Matched frames analysed: 2", stdout.getvalue())
 
     def test_cli_missing_file_returns_2(self):
         stderr = io.StringIO()
         with redirect_stderr(stderr):
             code = cla.main(["/nonexistent/definitely-missing.log"])
         self.assertEqual(code, 2)
-        self.assertIn("خطأ", stderr.getvalue())
+        self.assertIn("Error", stderr.getvalue())
 
     def test_cli_refuses_output_over_input(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,22 +1,18 @@
-# can-log-analyzer — تحليل سجلات CAN
+# can-log-analyzer — CAN log analysis
 
-**المطور / Developer: Zeraig Amine** · الإصدار 1.0.0 · ترخيص MIT
+**Developer: Zeraig Amine** · Version 1.0.0 · MIT License
 
-أداة سطر أوامر بلغة Python 3 (المكتبة القياسية فقط، بلا أي اعتماديات وبلا شبكة)
-لتحليل سجلات CAN: إحصاء لكل معرّف، فترات الإطارات، عدّ الأسطر المشوهة وإطارات
-الخطأ، تصفية حسب المعرّف أو نمط البيانات، وتصدير JSON/CSV وتقرير نصي عربي.
-تُقرأ الملفات بالبث سطراً بسطر، فلا تُحمَّل كاملة في الذاكرة.
+A Python 3 command-line tool (standard library only, no dependencies, no
+network) for analysing CAN logs: per-ID statistics, frame periods,
+malformed-line and error-frame counts, filtering by ID or data pattern, and
+JSON/CSV/text-report export. Files are streamed line by line, so they are
+never loaded fully into memory.
 
-A dependency-free Python 3 CLI that analyses CAN logs (candump / simple CSV):
-per-ID statistics, frame periods, malformed-line and error-frame counts,
-ID/hex-pattern filtering, and JSON/CSV/Arabic-text export. Files are streamed
-line by line.
+## Requirements
 
-## المتطلبات / Requirements
+- Python 3.8 or newer (tested on 3.12.3). No external packages.
 
-- Python 3.8 أو أحدث (اختُبر على 3.12.3). لا حزم خارجية.
-
-## صيغ الإدخال / Input formats
+## Input formats
 
 ### 1) candump
 
@@ -29,15 +25,18 @@ can0 123##1AABBCCDDEEFF00112233445566778899
 (1700000000.400000) can0 20000080 [8] 00 00 00 00 00 00 00 00
 ```
 
-- الصيغة المضغوطة `id#data` وصيغة الأقواس `id [len] byte byte ...`، بطابع
-  زمني بين قوسين أو بدونه، ومع علامة اتجاه اختيارية `RX`/`TX`.
-- معرّفات موسعة 29 بت، طلبات بعيدة RTR (`123#R` أو `[0] remote request`)،
-  وإطارات CAN FD (`id##<flags><data>` حتى 64 بايت؛ الكلاسيكي حتى 8 بايت).
-- إطارات الخطأ على نمط لينكس (معرّف فيه بت `CAN_ERR_FLAG = 0x20000000` مثل
-  `20000080`)، وأسطر فيها `ERROR`/`ERRORFRAME`.
-- الأسطر الفارغة والتعليقات التي تبدأ بـ `#` أو `//` تُتخطى ولا تُعد مشوهة.
+- The compact `id#data` form and the bracket form `id [len] byte byte ...`,
+  with or without a parenthesised timestamp, and with an optional `RX`/`TX`
+  direction marker.
+- 29-bit extended IDs, remote requests (RTR: `123#R` or
+  `[0] remote request`), and CAN FD frames (`id##<flags><data>`, up to
+  64 bytes; classic frames up to 8 bytes).
+- Linux-style error frames (an ID with the `CAN_ERR_FLAG = 0x20000000` bit
+  set, e.g. `20000080`), plus lines containing `ERROR`/`ERRORFRAME`.
+- Blank lines and comments starting with `#` or `//` are skipped and are not
+  counted as malformed.
 
-### 2) CSV بسيطة / Simple CSV
+### 2) Simple CSV
 
 ```csv
 timestamp,channel,id,data
@@ -45,120 +44,134 @@ timestamp,channel,id,data
 1700000000.150000,can0,456,11 22 33 44
 ```
 
-- الأعمدة: `timestamp,channel,id,data` أو `timestamp,id,data` (بلا قناة).
-- ترويسة اختيارية؛ الأسماء المعروفة: `timestamp/time/ts`،
-  `channel/interface/bus`، `id/can_id/identifier`، `data/payload/bytes`،
-  وبأي ترتيب.
-- `timestamp` بالثواني (عدد عشري)، `id` سداسي عشري (بادئة `0x` اختيارية)،
-  `data` سداسي عشري متصل أو مفصول بمسافات، والفارغ يعني صفر بايت.
-- الصيغة تُكتشف تلقائياً (`--format auto`) ويمكن فرضها بـ
-  `--format candump` أو `--format csv`.
+- Columns: `timestamp,channel,id,data` or `timestamp,id,data` (no channel).
+- Optional header row; recognised names: `timestamp/time/ts`,
+  `channel/interface/bus`, `id/can_id/identifier`, `data/payload/bytes`, in
+  any order.
+- `timestamp` is in seconds (a decimal number), `id` is hexadecimal (an
+  optional `0x` prefix is allowed), `data` is hexadecimal, contiguous or
+  space-separated, and empty data means a zero-length frame.
+- The format is detected automatically (`--format auto`) and can be forced
+  with `--format candump` or `--format csv`.
 
-## الاستعمال / Usage
+## Usage
 
 ```bash
-# تحليل ملف العينة (تقرير عربي على الشاشة)
+# Analyse the sample file (text report on screen)
 python3 can_log_analyzer.py examples/sample.log
 
-# تصفية حسب معرّف ونمط بيانات مع إظهار الإطارات المطابقة
+# Filter by ID and data pattern, showing the matching frames
 python3 can_log_analyzer.py examples/sample.csv --id 123 --data-pattern DEAD --show-matches
 
-# عدة معرّفات + تصدير
+# Several IDs + export
 python3 can_log_analyzer.py examples/sample.log --id 123,456 \
     --json result.json --csv stats.csv --report report.txt \
     --matches-file matches.log
 
-# من الإدخال القياسي
+# From standard input
 cat examples/sample.log | python3 can_log_analyzer.py -
 ```
 
-على Windows: `run.bat examples\sample.log --show-matches`
-(يستعمل `py -3` إن وُجد وإلا `python`، ويمرر كل الوسائط).
+On Windows: `run.bat examples\sample.log --show-matches`
+(it uses `py -3` if available, otherwise `python`, and passes all arguments
+through).
 
-### خيارات رئيسية / Main options
+### Main options
 
-| الخيار | الوصف |
+| Option | Description |
 |---|---|
-| `--format auto\|candump\|csv` | صيغة الإدخال (افتراضي `auto`) |
-| `--id HEX` | تصفية بمعرّف hex؛ قابل للتكرار أو مفصول بفواصل |
-| `--data-pattern HEX` | نمط hex جزئي داخل البيانات (مسافات مسموحة) |
-| `--show-matches` | طباعة الإطارات المطابقة بعد التقرير |
-| `--matches-file PATH` | كتابة المطابقة بصيغة candump إلى ملف |
-| `--json/--csv/--report PATH` | تصدير JSON / إحصاء CSV / تقرير عربي |
-| `--quiet` | كتم التقرير على الشاشة |
-| `--max-lines N` | حد الأسطر (افتراضي 2,000,000) |
-| `--max-file-size-mb N` | حد حجم الملف MiB (افتراضي 512) |
-| `--max-malformed-examples N` | أمثلة الأسطر المشوهة المحفوظة (افتراضي 10) |
-| `--max-matches N` | أقصى إطارات مطابقة معروضة (افتراضي 10,000) |
+| `--format auto\|candump\|csv` | Input format (default `auto`) |
+| `--id HEX` | Filter by hex ID; repeatable or comma-separated |
+| `--data-pattern HEX` | Partial hex pattern inside the data (spaces allowed) |
+| `--show-matches` | Print matching frames after the report |
+| `--matches-file PATH` | Write matches to a file in candump format |
+| `--json/--csv/--report PATH` | Export JSON / per-ID CSV / text report |
+| `--quiet` | Suppress the on-screen report |
+| `--max-lines N` | Line limit (default 2,000,000) |
+| `--max-file-size-mb N` | File-size limit in MiB (default 512) |
+| `--max-malformed-examples N` | Malformed-line examples kept (default 10) |
+| `--max-matches N` | Maximum matching frames shown (default 10,000) |
 
-الإحصاءات تصف الإطارات المطابقة للتصفية؛ عدّ الأسطر والأسطر المشوهة يصف
-الملف كله دائماً. ملف إخراج يطابق ملف الإدخال يُرفض حتى لا يُكتب فوقه.
+The statistics describe the frames that pass the filter; the line and
+malformed-line counts always describe the whole file. An output path equal
+to the input path is refused so the input is never overwritten.
 
-## مثال مخرجات حقيقي / Real example output
+## Real example output
 
-`python3 can_log_analyzer.py examples/sample.log` (مختصر):
+`python3 can_log_analyzer.py examples/sample.log`:
 
 ```text
-تقرير تحليل سجل CAN — can-log-analyzer 1.0.0
-المطور: Zeraig Amine
-المصدر: examples/sample.log
+CAN log analysis report — can-log-analyzer 1.0.0
+Developer: Zeraig Amine
+Source: examples/sample.log
 ============================================================
-إجمالي الأسطر: 11
-إطارات محللة (قبل التصفية): 9
-أسطر مشوهة/غير قابلة للتحليل: 1
-إطارات خطأ: 1
-إطارات طلب بعيد RTR: 1
-المدة: 0.500000 s
-معدل الإطارات: 18.00 إطار/ثانية
+Total lines: 11
+Blank/comment/header lines: 1
+Parsed frames (before filtering): 9
+Matched frames analysed: 9
+Malformed/unparseable lines: 1
+Error frames: 1
+Remote request (RTR) frames: 1
+CAN FD frames: 0
+Extended-ID frames (29-bit): 1
+First timestamp: 1700000000.000000
+Last timestamp: 1700000000.500000
+Duration: 0.500000 s
+Frame rate: 18.00 frames/second
 
-إحصاء لكل معرّف:
-  can0 0x123: العدد=5 أول=1700000000.000000 آخر=1700000000.500000 الفترة(متوسط/أدنى/أقصى)=125.000 ms/100.000 ms/150.000 ms أطوال البيانات=[0×1, 8×4] (RTR×1)
-  can0 0x456: العدد=2 ... الفترة(متوسط/أدنى/أقصى)=150.000 ms/150.000 ms/150.000 ms أطوال البيانات=[4×2]
-  can0 0x18DAF110: العدد=1 ... (موسع)
-  can0 0x20000080: العدد=1 ... (خطأ)
+Per-ID statistics:
+  can0 0x123: count=5 first=1700000000.000000 last=1700000000.500000 period(mean/min/max)=125.000 ms/100.000 ms/150.000 ms data lengths=[0×1, 8×4] (RTR×1)
+  can0 0x456: count=2 first=1700000000.150000 last=1700000000.300000 period(mean/min/max)=150.000 ms/150.000 ms/150.000 ms data lengths=[4×2]
+  can0 0x18DAF110: count=1 first=1700000000.250000 last=1700000000.250000 period(mean/min/max)=-/-/- data lengths=[8×1] (extended)
+  can0 0x20000080: count=1 first=1700000000.400000 last=1700000000.400000 period(mean/min/max)=-/-/- data lengths=[8×1] (error)
 
-أمثلة على الأسطر المشوهة (حتى 1):
-  سطر 10: this line is malformed
+Malformed line examples (up to 1):
+  line 10: this line is malformed
+    reason: unrecognised candump line
 ```
 
-## ما يُحسب / What is computed
+## What is computed
 
-- لكل (قناة، معرّف): العدد، أول/آخر طابع زمني، الفترة المتوسطة والدنيا
-  والقصوى بين الإطارات المتتالية، توزيع أطوال البيانات، عدّا RTR وFD.
-- الإجماليات: الأسطر، الإطارات، المدة، معدل الإطارات، إطارات الخطأ/RTR/FD/
-  الموسعة، والأسطر المشوهة مع أمثلة محدودة وأسبابها.
-- الطوابع الزمنية خارج الترتيب تُعدّ وتُعرض ولا تدخل في متوسط الفترة.
+- Per (channel, ID): count, first/last timestamp, mean/min/max period
+  between consecutive frames, data-length distribution, RTR and FD counts.
+- Totals: lines, frames, duration, frame rate, error/RTR/FD/extended
+  frames, and malformed lines with a bounded set of examples and reasons.
+- Out-of-order timestamps are counted and reported, and are excluded from
+  the period average.
 
-## حدود وقصور صريح / Limits and honest limitations
+## Limits and honest limitations
 
-- لا فكّ ترميز إشارات DBC ولا تفسير لبيانات خاصة بمصنّع؛ التحليل على مستوى
-  الإطار فقط.
-- راية CAN FD الأصلية لا تُحفظ عند كتابة الإطارات المطابقة (تُكتب `##0`)،
-  وبيانات RTR تُمثَّل بأصفار بطول DLC في الإحصاء.
-- سطر أطول من 8192 حرفاً يُعد مشوهاً؛ الترميز UTF-8 مع استبدال المحارف
-  غير الصالحة (فتصبح أسطرها مشوهة غالباً).
-- تجاوز حد الحجم/الأسطر يوقف التحليل برسالة خطأ واضحة ورمز خروج 2.
+- No DBC signal decoding and no interpretation of manufacturer-specific
+  data; the analysis is at frame level only.
+- The original CAN FD flags nibble is not preserved when matching frames
+  are written out (they are written as `##0`), and RTR data is represented
+  as zero bytes of DLC length in the statistics.
+- A line longer than 8192 characters counts as malformed; the encoding is
+  UTF-8 with invalid characters replaced (so such lines usually end up
+  malformed).
+- Exceeding the size/line limit stops the analysis with a clear error
+  message and exit code 2.
 
-## الاختبارات / Tests
+## Tests
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-32 اختباراً بسجلات تركيبية (candump، CSV، أسطر مشوهة، فترات، تصفية،
-تصدير، حدود) — كلها ناجحة عند التسليم.
+32 tests with synthetic logs (candump, CSV, malformed lines, periods,
+filtering, export, limits) — all passing at delivery.
 
-## البنية / Layout
+## Layout
 
 ```text
-can_log_analyzer.py        الأداة كاملة (محلّل + إحصاء + CLI)
-run.bat                    مشغّل Windows
-examples/sample.log        عينة candump
-examples/sample.csv        عينة CSV
+can_log_analyzer.py        the whole tool (parser + statistics + CLI)
+run.bat                    Windows launcher
+examples/sample.log        candump sample
+examples/sample.csv        CSV sample
 tests/test_can_log_analyzer.py
 README.md · LICENSE (MIT) · .gitignore
 ```
 
-## الترخيص / License
+## License
 
-MIT — Copyright (c) 2026 Zeraig Amine. انظر `LICENSE`.
+MIT — Copyright (c) 2026 Zeraig Amine. See `LICENSE`.

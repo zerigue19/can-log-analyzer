@@ -1,4 +1,4 @@
-# عينة سجل CAN بصيغة candump — sample candump log
+# Sample candump CAN log
 (1700000000.000000) can0 123#DEADBEEF00112233
 (1700000000.100000) can0 123#DEADBEEF00112234
 (1700000000.150000) can0 456 [4] 11 22 33 44
